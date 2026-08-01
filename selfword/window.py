@@ -49,6 +49,8 @@ class FlocatingWordWindows(QWidget):
     def __init__(self):
         super().__init__()
         self.words = {}
+        self.setMinimumWidth(320)
+        self.setMaximumWidth(420)
         self.drag_position = QPoint()
         self.press_pos = QPoint()
         self.drag_threshold = 8
@@ -198,7 +200,9 @@ class FlocatingWordWindows(QWidget):
             get_first_list_value(current, "sentences", "translation", "")
         )
 
-        self.adjustSize()
+        # 让窗口贴合内容，但保证不小于布局要求的最小尺寸，
+        # 避免 Windows 端 geometry 被 clamp 时打印 QWindowsWindow 警告
+        self.resize(self.sizeHint().expandedTo(self.minimumSizeHint()))
         self.update_appearance_by_background()
 
     def show_next_word(self):
