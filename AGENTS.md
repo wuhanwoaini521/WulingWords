@@ -15,7 +15,7 @@
   - 窗口每 **3 分钟** 自动切换一次单词（由 `QTimer` 控制）。
 - **目标用户**：README 中戏称为“武陵人士专属背单词软件”。
 
-项目非常简单，所有应用逻辑都在单个文件 `main.py` 中；数据全部来自本地 JSON，没有网络请求、没有持久化记忆、没有用户系统。
+项目非常简单，应用逻辑按模块组织在 `selfword/` 包中，`main.py` 仅为入口；数据全部来自本地 JSON，没有网络请求、没有持久化记忆、没有用户系统。
 
 ## 技术栈
 
@@ -29,7 +29,12 @@
 
 ```text
 self-word/
-├── main.py                 # 唯一入口，包含全部 UI 与业务逻辑
+├── main.py                 # 程序入口（创建 QApplication、展示主窗口）
+├── selfword/               # 应用包
+│   ├── __init__.py         # 包说明与版本号
+│   ├── data_loader.py      # 词库 JSON 加载（load_random_word）与字段解析（get_first_list_value）
+│   ├── background.py       # 背景亮度分析（analyze_background）与字体颜色决策（decide_text_color）
+│   └── window.py           # DragOverlay 拖动覆盖层 + FlocatingWordWindows 主窗口
 ├── pyproject.toml          # uv/PEP 621 项目配置、依赖、dev 依赖
 ├── uv.lock                 # uv 生成的锁定文件，勿手动修改
 ├── .python-version         # 指定 Python 3.12
@@ -57,9 +62,9 @@ self-word/
 
 ## 运行时架构
 
-- **单一入口**：`main.py` 中的 `if __name__ == "__main__":` 创建 `QApplication` 并展示 `FlocatingWordWindows`。
+- **单一入口**：`main.py` 中的 `if __name__ == "__main__":` 创建 `QApplication` 并展示 `FlocatingWordWindows`（定义于 `selfword/window.py`）。
 - **数据加载**：
-  - `load_random_word()` 从 `data/CET4/*.json` 中随机选一个文件、再随机选一条单词记录。
+  - `load_random_word()`（`selfword/data_loader.py`）从 `data/CET4/*.json` 中随机选一个文件、再随机选一条单词记录。
   - JSON 预期格式见下节“数据格式”。
 - **UI 组成**：`FlocatingWordWindows` 是一个 `QWidget`，内部包含若干 `QLabel`：
   - 单词（`word_label`）
@@ -68,8 +73,9 @@ self-word/
   - 第一条例句（`sentences_label`）及翻译（`sentences_translation_label`）
 - **定时器**：`init_timer()` 启动 3 分钟周期的 `QTimer`，超时调用 `show_next_word()`。
 - **已知实现细节**：
-  - `show_next_word()` 里用 `self.index = (self.index + 1) % len(self.words)` 计算下标，但 `self.words` 是当前单词字典，因此该下标逻辑并不真正按列表索引循环；每次切换实际仍是重新随机取词（`show_current_word()` 会再次调用 `load_random_word()`）。
+  - `show_next_word()` 直接调用 `show_current_word()`，后者每次重新随机取词（不再有列表索引循环逻辑）。
   - 代码中创建了 `Know` / `UnKnow` / `Next` 三个按钮并连接了槽函数，但按钮布局最终没有被添加到主布局中（被注释掉了），因此界面上不可见。
+  - 背景自适应由两个定时器驱动：3 分钟自动切换单词；每 1 秒的 `auto_refresh()` 先根据背景调整字体颜色，再在背景杂乱时自动寻找更合适的位置。
 
 ## 数据格式
 
@@ -144,7 +150,7 @@ uv run pyinstaller main.py --windowed --name MyApp --add-data "data;data" --cont
 
 ## 给 AI 助手的快速检查清单
 
-- [ ] 修改 `main.py` 后先用 `uv run python main.py` 本地验证 UI。
+- [ ] 修改 `selfword/` 包或 `main.py` 后先用 `uv run python main.py` 本地验证 UI。
 - [ ] 若新增词库数据，优先保持 `data/CET4/*.json` 的现有格式。
 - [ ] 若新增依赖，同步更新 `pyproject.toml` 并执行 `uv lock`。
 - [ ] 不要提交 `build/`、`dist/`、`.venv/` 或临时数据。
