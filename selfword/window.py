@@ -4,7 +4,7 @@
 - ``FlocatingWordWindows``：悬浮单词窗口本体
 """
 
-from PySide6.QtCore import Qt, QPoint, QTimer, QPropertyAnimation, QEasingCurve
+from PySide6.QtCore import Qt, QPoint, QRect, QTimer, QPropertyAnimation, QEasingCurve
 from PySide6.QtGui import QMouseEvent, QKeyEvent, QScreen
 from PySide6.QtWidgets import (
     QApplication,
@@ -225,15 +225,35 @@ class FlocatingWordWindows(QWidget):
         return screen
 
     def update_appearance_by_background(self):
-        """根据窗口背后的背景亮度自动调整字体颜色。"""
+        """根据窗口背后的背景亮度自动调整字体颜色。
+
+        分析时跳过文字标签所占区域，避免窗口自身文字干扰判断
+        （否则背景亮度在阈值附近时，文字颜色会白黑来回振荡）。
+        """
         screen = self.get_screen()
         rect = self.frameGeometry()
         pixmap = screen.grabWindow(0, rect.x(), rect.y(), rect.width(), rect.height())
         image = pixmap.toImage()
 
-        mean, _ = analyze_background(image)
+        exclude = self._label_rects_in_image(QPoint(rect.x(), rect.y()))
+        mean, _ = analyze_background(image, exclude)
         self._text_color = decide_text_color(mean)
         self.apply_text_color()
+
+    def _label_rects_in_image(self, image_origin: QPoint) -> list:
+        """返回各文字标签在截图（以 image_origin 为原点的图片坐标）中的矩形。"""
+        rects = []
+        for label in self.findChildren(QLabel):
+            top_left = self.mapToGlobal(label.geometry().topLeft())
+            rects.append(
+                QRect(
+                    top_left.x() - image_origin.x(),
+                    top_left.y() - image_origin.y(),
+                    label.width(),
+                    label.height(),
+                )
+            )
+        return rects
 
     def apply_text_color(self):
         """将当前字体颜色应用到所有标签。"""
@@ -261,9 +281,11 @@ class FlocatingWordWindows(QWidget):
 
         screen = self.get_screen()
         rect = self.frameGeometry()
-        current_pixmap = screen.grabWindow(0, rect.x(), rect.y(), rect.width(), rect.height())
-        current_image = current_pixmap.toImage()
-        _, current_std = analyze_background(current_image)
+        pixmap = screen.grabWindow(0, rect.x(), rect.y(), rect.width(), rect.height())
+        image = pixmap.toImage()
+        # 跳过文字标签区域：窗口自身文字不属于“背景”，不能计入杂乱度
+        exclude = self._label_rects_in_image(QPoint(rect.x(), rect.y()))
+        _, current_std = analyze_background(image, exclude)
 
         # 当前背景不算乱，不需要移动
         if current_std < 55:
