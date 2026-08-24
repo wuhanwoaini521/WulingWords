@@ -32,9 +32,12 @@ self-word/
 ├── main.py                 # 程序入口（创建 QApplication、展示主窗口）
 ├── selfword/               # 应用包
 │   ├── __init__.py         # 包说明与版本号
-│   ├── data_loader.py      # 词库 JSON 加载（load_random_word）与字段解析（get_first_list_value）
+│   ├── config.py           # 配置模型 AppConfig + ConfigManager（JSON 读写、校验、损坏回退）
+│   ├── settings_dialog.py  # 设置对话框（脏状态检测、保存反馈）
+│   ├── data_loader.py      # 词库 JSON 加载（load_random_word，带缓存）与字段解析（get_first_list_value）
 │   ├── background.py       # 背景亮度分析（analyze_background）与字体颜色决策（decide_text_color）
 │   └── window.py           # DragOverlay 拖动覆盖层 + FlocatingWordWindows 主窗口
+├── tests/                  # stdlib unittest 测试（python -m unittest discover -s tests）
 ├── pyproject.toml          # uv/PEP 621 项目配置、依赖、dev 依赖
 ├── uv.lock                 # uv 生成的锁定文件，勿手动修改
 ├── .python-version         # 指定 Python 3.12
@@ -64,7 +67,7 @@ self-word/
 
 - **单一入口**：`main.py` 中的 `if __name__ == "__main__":` 创建 `QApplication` 并展示 `FlocatingWordWindows`（定义于 `selfword/window.py`）。
 - **数据加载**：
-  - `load_random_word()`（`selfword/data_loader.py`）从 `data/CET4/*.json` 中随机选一个文件、再随机选一条单词记录。
+  - `load_random_word(data_dir=None)`（`selfword/data_loader.py`）从词库目录（默认内置 `data/CET4`，可配置）中随机选一个文件、再随机选一条记录；已解析文件按 (路径, mtime) 缓存，不重复解析。
   - JSON 预期格式见下节“数据格式”。
 - **UI 组成**：`FlocatingWordWindows` 是一个 `QWidget`，内部包含若干 `QLabel`：
   - 单词（`word_label`）
@@ -75,7 +78,10 @@ self-word/
 - **已知实现细节**：
   - `show_next_word()` 直接调用 `show_current_word()`，后者每次重新随机取词（不再有列表索引循环逻辑）。
   - 代码中创建了 `Know` / `UnKnow` / `Next` 三个按钮并连接了槽函数，但按钮布局最终没有被添加到主布局中（被注释掉了），因此界面上不可见。
-  - 背景自适应由两个定时器驱动：3 分钟自动切换单词；每 1 秒的 `auto_refresh()` 先根据背景调整字体颜色，再在背景杂乱时自动寻找更合适的位置。
+  - 背景自适应由两个定时器驱动：自动切换单词（默认 3 分钟）；每 2 秒的 `auto_refresh()` 先根据背景调整字体颜色，再在背景杂乱时自动寻找更合适的位置。两个间隔均可在设置中调整。
+- **配置系统**：`AppConfig`（`selfword/config.py`）是唯一配置定义处；JSON 存于 `%APPDATA%/WulingWords/config.json`。读取时做类型纠正与范围钳制，损坏时备份为 `.bak` 并回退默认值；保存为原子写入。设置对话框保存后发 `settings_saved` 信号，主窗口 `apply_settings()` 立即生效（重启定时器），无需重启程序。
+- **右键菜单**：无边框窗口的主要操作入口（换词 / 换位置 / 设置… / 退出），快捷键 `Ctrl+,` 打开设置。
+- **系统托盘**：`_init_tray()` 程序化绘制“W”图标（无二进制资源）；提供显示/隐藏、换词、设置、退出；系统无托盘时静默跳过。Qt.Tool 窗口无任务栏按钮，托盘是找回窗口的稳定入口。
 
 ## 数据格式
 
@@ -125,14 +131,14 @@ uv run pyinstaller main.py --windowed --name MyApp --add-data "data;data" --cont
 打包说明：
 
 - `--windowed` 让 Windows 下不显示控制台窗口。
-- `--add-data "data;data"` 将 `data/` 目录作为数据资源打包进产物，运行时通过相对路径 `data/CET4` 访问。
+- `--add-data "data;data"` 将 `data/` 目录作为数据资源打包进产物，运行时基于 `sys._MEIPASS` 解析词库路径。
 - `--contents-directory "."` 使 PyInstaller 不把依赖放进 `_internal` 子目录，而是直接放在 `dist/MyApp/` 下。
 - 生成的 `MyApp.spec` 与上述命令等价，可直接用 `uv run pyinstaller MyApp.spec` 重新构建。
 - 输出为**目录形式**（非单文件 exe），因为 spec 中设置了 `exclude_binaries=True` + `COLLECT`。
 
 ## 开发与测试
 
-- **测试**：项目目前没有测试框架、没有测试文件。若添加功能，建议引入 `pytest` 等测试依赖，并在 `pyproject.toml` 的 dependency-groups 中新增 `test` 分组。
+- **测试**：使用 stdlib unittest（无需额外依赖）：`uv run python -m unittest discover -s tests`。新增纯逻辑功能请在 `tests/` 补充用例。
 - **代码风格**：未配置 `ruff`、`black`、`mypy` 等工具。当前代码风格不统一（如类名拼写 `FlocatingWordWindows`、中英文注释混用、部分注释掉的代码）。建议新增代码时遵循 PEP 8，并尽量保持与现有代码一致的缩进（4 空格）。
 - **依赖管理**：
   - 直接运行依赖：`pyside6`
@@ -146,7 +152,7 @@ uv run pyinstaller main.py --windowed --name MyApp --add-data "data;data" --cont
 - **数据文件较大**：`data2/SQLServer/` 包含二进制 `.mdf`/`.ldf` 文件，`english-vocabulary/` 包含大量 JSON/txt。提交前请确认是否需要将这些大文件纳入版本控制。
 - **PyInstaller 产物**：`build/` 与 `dist/` 目录已被 `.gitignore` 忽略，避免把生成的二进制依赖提交到仓库。
 - **输入校验**：`load_random_word()` 对空文件、非列表/字典结构做了基础校验并抛出异常；但不处理 JSON 内部字段缺失，若字段缺失可能导致 KeyError。扩展数据时应保证每条记录至少包含 `word`、`uk`、`translations`、`sentences` 键。
-- **路径假设**：代码中使用相对路径 `data/CET4`，因此运行 exe 时工作目录必须是 `dist/MyApp/`（即 exe 所在目录）。直接移动 exe 到其它位置会导致找不到数据。
+- **路径假设**：词库目录基于包所在目录解析（打包后为 `sys._MEIPASS`），不依赖工作目录；用户自定义词库目录存于配置中。
 
 ## 给 AI 助手的快速检查清单
 
