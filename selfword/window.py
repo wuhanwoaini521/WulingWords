@@ -314,9 +314,17 @@ class FlocatingWordWindows(QWidget):
             get_first_list_value(current, "sentences", "translation", "")
         )
 
-        # 让窗口贴合内容，但保证不小于布局要求的最小尺寸，
-        # 避免 Windows 端 geometry 被 clamp 时打印 QWindowsWindow 警告
-        self.resize(self.sizeHint().expandedTo(self.minimumSizeHint()))
+        # 让窗口贴合内容。仅在尺寸真正变化时才 resize：
+        # Windows 端 setGeometry 协商受 DPI/最小尺寸约束影响，重复请求
+        # 同一尺寸或请求与约束冲突的尺寸会触发 QWindowsWindow::setGeometry
+        # 警告（无害，但属控制台噪音）
+        target = (
+            self.sizeHint()
+            .expandedTo(self.minimumSizeHint())
+            .boundedTo(self.maximumSize())
+        )
+        if self.size() != target:
+            self.resize(target)
         if getattr(self, "_tray", None) is not None:
             meaning = get_first_list_value(current, "translations", "translation", "")
             self._tray.setToolTip(f"{current['word']}  {meaning}")
